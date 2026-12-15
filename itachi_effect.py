@@ -133,7 +133,7 @@ class ItachiGestureGate:
 @lru_cache(maxsize=1)
 def load_crow_sprites() -> tuple[np.ndarray, ...]:
     """Extract the five separate alpha components from the original sheet."""
-    sheet = cv2.imread(str(CROW_SHEET_PATH), cv2.IMREAD_UNCHANGED)
+    sheet = cv2.imdecode(np.frombuffer(CROW_SHEET_PATH.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
     if sheet is None or sheet.ndim != 3 or sheet.shape[2] != 4:
         raise RuntimeError(f"Sprite dei corvi non disponibile: {CROW_SHEET_PATH}")
     count, labels, stats, _ = cv2.connectedComponentsWithStats(
@@ -165,7 +165,7 @@ def load_crow_sprites() -> tuple[np.ndarray, ...]:
 @lru_cache(maxsize=1)
 def load_sharingan_art() -> np.ndarray:
     """Matte the supplied black-backed eyes without losing dark pupils."""
-    image = cv2.imread(str(SHARINGAN_PATH), cv2.IMREAD_COLOR)
+    image = cv2.imdecode(np.frombuffer(SHARINGAN_PATH.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     if image is None or image.shape[0] < 700 or image.shape[1] < 1000:
         raise RuntimeError(f"Immagine Sharingan non disponibile: {SHARINGAN_PATH}")
     crop = image[175:850].copy()

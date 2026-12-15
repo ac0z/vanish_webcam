@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from local_app import license_client as licensing
-from local_app import vanish_cam as app
+import license_client as licensing
+import vanish_cam as app
 
 
 class ClientTests(unittest.TestCase):

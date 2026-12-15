@@ -1,4 +1,4 @@
-"""Webcam locale: dissolvenza avviata dal gesto con indice e medio a V."""
+"""VanishCam: local camera effects with optional virtual output."""
 
 from __future__ import annotations
 
@@ -23,6 +23,11 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
+
+if __package__:
+    from . import effect_picker, live_effects
+else:
+    import effect_picker, live_effects
 
 try:
     from .goku_settings import choose_goku_delay
@@ -56,13 +61,13 @@ except ImportError:
 
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
-WINDOW_NAME = "Webcam - Anteprima"
+WINDOW_NAME = "VanishCam"
 
 SEGMENTER_MODEL = MODEL_DIR / "selfie_segmenter_landscape.tflite"
 GESTURE_MODEL = MODEL_DIR / "gesture_recognizer.task"
 HAND_MODEL = APP_DIR / "hand_landmarker.task"
 FACE_MODEL = MODEL_DIR / "blaze_face_short_range.tflite"
-ALL_MODES = ("normal", "naruto", "particles", "goku", "itachi")
+ALL_MODES = ("normal", "naruto", "particles", "goku", "itachi", *live_effects.MODES)
 # Firestore licenses the app/device, not individual effects. Report a known
 # value until the server rules are updated for newly added local modes.
 LICENSE_REPORTED_MODES = frozenset(("normal", "naruto", "particles", "goku"))
@@ -126,117 +131,49 @@ def positive_fps(value: str) -> float:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Scegli un effetto di sparizione per la webcam."
+        description="VanishCam • Yerel önizleme ve sanal kamera efektleri"
     )
     parser.add_argument(
         "--camera", type=int, default=None,
-        help="Indice della webcam; se omesso, scegli la webcam nel menu iniziale",
+        help="Kamera numarası. Boş bırakırsanız önizlemeden seçebilirsiniz.",
     )
-    parser.add_argument("--width", type=int, default=960, help="Larghezza video")
-    parser.add_argument("--height", type=int, default=540, help="Altezza video")
+    parser.add_argument("--width", type=int, default=960, help="İstenen genişlik (960)")
+    parser.add_argument("--height", type=int, default=540, help="İstenen yükseklik (540)")
     parser.add_argument(
-        "--fullscreen", action="store_true", help="Avvia a schermo intero"
+        "--fullscreen", action="store_true", help="Tam ekranda başlat"
     )
     parser.add_argument(
-        "--no-mirror", action="store_true", help="Non specchiare la webcam"
+        "--no-mirror", action="store_true", help="Kamerayı aynalama"
     )
-    parser.add_argument("--fps", type=positive_fps, default=30.0, help="FPS massimi dell'uscita virtuale (default: 30)")
+    parser.add_argument("--fps", type=positive_fps, default=30.0, help="Sanal kamera kare hızı (30)")
     parser.add_argument(
         "--virtual-camera", action=argparse.BooleanOptionalAction, default=None,
-        help="Richiede la webcam virtuale; per default si attiva se disponibile. --no-virtual-camera la disattiva",
+        help="Sanal kamera çıkışını zorunlu tut veya kapat. Varsayılan olarak varsa kullanılır.",
     )
     parser.add_argument(
         "--virtual-backend", choices=("obs", "unitycapture", "v4l2loopback"),
-        help="Driver della webcam virtuale da usare",
+        help="Sanal kamera sürücüsü",
     )
-    parser.add_argument("--virtual-device", help="Nome del dispositivo virtuale da usare")
+    parser.add_argument("--virtual-device", help="Sanal kameranın cihaz adı")
     parser.add_argument(
         "--mode", choices=edition_modes(),
-        help="Salta il menu iniziale e avvia direttamente la modalità scelta",
+        help="Efekt seçimini atlayıp belirtilen modda başlat",
     )
     parser.add_argument(
         "--gesture-debug", action="store_true",
-        help="Stampa nel terminale lo stato del riconoscimento (senza scritte nel video)",
+        help="Desteklenen modlarda hareket algılama bilgisini terminale yaz",
     )
-    parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--self-test", action="store_true", help="Kamerayı açmadan modelleri ve dosyaları denetle")
     return parser.parse_args()
 
 
 def choose_mode(available: tuple[str, ...] | None = None, check_license=None) -> str | None:
-    """Simple keyboard/mouse menu shown before the clean camera feed."""
-    available = available or edition_modes()
-    display_modes = available
-    title = "Scegli effetto"
-    selected = [None]
-    compact = len(display_modes) > 6
-    row_step = 94 if len(display_modes) > 5 else 115
-    card_height = 80 if compact else row_step - 16 if len(display_modes) > 5 else 94
-    rows = (len(display_modes) + 1) // 2 if compact else len(display_modes)
-    window = np.zeros((120 + rows * row_step + 25, 700, 3), dtype=np.uint8)
-    window[:] = (26, 29, 34)
-    cv2.putText(window, "SCEGLI IL TUO VANISH", (68, 88),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.85, (236, 239, 242), 2, cv2.LINE_AA)
-    labels = {
-        "normal": ("NORMAL VANISH", "Segno a V  /  dissolvenza"),
-        "naruto": ("NARUTO VANISH", "Mani unite  /  tronco e fumo"),
-        "particles": ("PARTICLES", "Segno a V  /  particelle nel vento"),
-        "goku": ("GOKU", "Due dita alla fronte  /  tempo personalizzabile"),
-        "itachi": ("ITACHI UCHIHA DISAPPEAR", "Mani al petto  /  stormo di corvi"),
-    }
-    buttons = tuple(
-        (mode, f"{index}  {labels[mode][0]}", labels[mode][1],
-         (65 + ((index - 1) % 2) * 294 if compact else 65),
-         120 + ((index - 1) // 2 if compact else index - 1) * row_step)
-        for index, mode in enumerate(display_modes, 1)
-    )
-    for mode, heading, detail, left, top in buttons:
-        disabled = mode not in available
-        if disabled:
-            heading = labels[mode][0]
-            detail = "Prossimamente disponibile"
-        right = left + (277 if compact else 570)
-        cv2.rectangle(window, (left, top), (right, top + card_height),
-                      (35, 38, 43) if disabled else (48, 54, 62), -1, cv2.LINE_AA)
-        cv2.rectangle(window, (left, top), (right, top + card_height),
-                      (66, 71, 78) if disabled else (111, 142, 153), 2, cv2.LINE_AA)
-        cv2.putText(window, heading, (left + 18, top + 34),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45 if compact else 0.77,
-                    (115, 120, 128) if disabled else (240, 245, 247), 2, cv2.LINE_AA)
-        cv2.putText(window, detail, (left + 18, top + 62),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.37 if compact else 0.53,
-                    (135, 141, 150) if disabled else (179, 195, 201), 1, cv2.LINE_AA)
-
-    def on_mouse(event, x, y, flags, userdata):
-        if event == cv2.EVENT_LBUTTONUP:
-            for mode, _, _, left, top in buttons:
-                right = left + (277 if compact else 570)
-                if mode in available and left <= x <= right and top <= y <= top + card_height:
-                    selected[0] = mode
-
-    cv2.namedWindow(title, cv2.WINDOW_AUTOSIZE)
-    cv2.setMouseCallback(title, on_mouse)
-    try:
-        while selected[0] is None:
-            if check_license:
-                check_license()
-            cv2.imshow(title, window)
-            key = cv2.waitKey(30) & 0xFF
-            if ord("1") <= key < ord("1") + len(display_modes):
-                candidate = display_modes[key - ord("1")]
-                if candidate in available:
-                    selected[0] = candidate
-            elif key in (ord("q"), 27):
-                return None
-            if cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) < 1:
-                return None
-        return selected[0]
-    finally:
-        cv2.destroyWindow(title)
+    return effect_picker.choose_mode(available or edition_modes(), check_license=check_license)
 
 
 def choose_camera(initial_index: int = 0, mirror: bool = True, check_license=None) -> int | None:
     """Preview camera indices 0-9 before opening the clean video output."""
-    title = "Scegli webcam"
+    title = "VanishCam - Kamera"
     selected = [max(0, min(9, initial_index))]
     confirmed = [False]
     opened_index = None
@@ -271,18 +208,10 @@ def choose_camera(initial_index: int = 0, mirror: bool = True, check_license=Non
                 preview_ready = False
                 read_failures = 0
 
-            window = np.full((560, 780, 3), (26, 29, 34), dtype=np.uint8)
-            cv2.putText(window, "SCEGLI LA WEBCAM", (70, 59),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.86, (236, 239, 242), 2, cv2.LINE_AA)
-            cv2.putText(window, "0-9 o A/D cambia  |  INVIO conferma  |  R riprova", (70, 82),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.43, (179, 195, 201), 1, cv2.LINE_AA)
-            cv2.rectangle(window, (69, 94), (711, 456), (111, 142, 153), 2)
+            preview_ready = False
             if capture is not None:
                 ok, frame = capture.read()
-                if ok:
-                    if mirror:
-                        frame = cv2.flip(frame, 1)
-                    window[95:455, 70:710] = cv2.resize(frame, (640, 360))
+                if ok and frame is not None and frame.size:
                     preview_ready = True
                     read_failures = 0
                 else:
@@ -290,24 +219,11 @@ def choose_camera(initial_index: int = 0, mirror: bool = True, check_license=Non
                     if read_failures >= 10:
                         capture.release()
                         capture = None
-                        preview_ready = False
-            if not preview_ready:
-                message = ("Attendo il segnale della webcam..." if capture is not None
-                           else "Nessun segnale da questa webcam")
-                cv2.putText(window, message, (125, 277),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.72, (179, 195, 201), 2, cv2.LINE_AA)
-
-            for left, right, label in ((70, 165, "-"), (180, 275, "+")):
-                cv2.rectangle(window, (left, 472), (right, 535), (48, 54, 62), -1)
-                cv2.rectangle(window, (left, 472), (right, 535), (111, 142, 153), 2)
-                cv2.putText(window, label, (left + 35, 516), cv2.FONT_HERSHEY_SIMPLEX,
-                            1.0, (240, 245, 247), 2, cv2.LINE_AA)
-            cv2.putText(window, f"CAM {selected[0]}", (302, 514),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.72, (240, 245, 247), 2, cv2.LINE_AA)
-            button_color = (78, 132, 124) if preview_ready else (48, 54, 62)
-            cv2.rectangle(window, (445, 472), (710, 535), button_color, -1)
-            cv2.putText(window, "USA QUESTA WEBCAM", (464, 511),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.57, (240, 245, 247), 2, cv2.LINE_AA)
+            window = effect_picker.camera_panel(selected[0], preview_ready, capture is not None).copy()
+            if preview_ready:
+                if mirror:
+                    frame = cv2.flip(frame, 1)
+                window[95:455, 70:710] = cv2.resize(frame, (640, 360))
             if check_license:
                 check_license()
             cv2.imshow(title, window)
@@ -332,7 +248,10 @@ def choose_camera(initial_index: int = 0, mirror: bool = True, check_license=Non
     finally:
         if capture is not None:
             capture.release()
-        cv2.destroyWindow(title)
+        try:
+            cv2.destroyWindow(title)
+        except cv2.error:
+            pass  # Already closed by the window manager.
 
 
 def open_virtual_camera(args: argparse.Namespace, width: int, height: int):
@@ -348,17 +267,17 @@ def open_virtual_camera(args: argparse.Namespace, width: int, height: int):
         )
     except (ImportError, RuntimeError, OSError, ValueError) as error:
         message = (
-            "Webcam virtuale non disponibile. Installa OBS Studio (con il driver "
-            "OBS Virtual Camera) oppure Unity Capture. Se usi OBS Virtual Camera, "
-            "ferma 'Avvia fotocamera virtuale' in OBS. "
-            "Avvia da AVVIA_LOCALE.bat per installare pyvirtualcam. "
-            f"Dettaglio: {error}"
+            "Sanal kamera açılamadı. OBS Studio ve "
+            "OBS Virtual Camera sürücüsünün kurulu olduğunu doğrulayın. "
+            "OBS içinde sanal kamerayı durdurun. "
+            "Yerel önizleme için BASLAT.bat kullanın. "
+            f"Ayrıntı: {error}"
         )
         if args.virtual_camera is True or args.virtual_backend or args.virtual_device:
             raise RuntimeError(message) from error
-        print(f"[Webcam] {message}\n[Webcam] Proseguo con l'anteprima locale.")
+        print(f"[Webcam] {message}\n[Webcam] Yerel önizlemeyle devam ediliyor.")
         return None
-    print(f"[Webcam] Uscita virtuale attiva: {camera.device} ({width}x{height}, {args.fps:g} FPS massimi)")
+    print(f"[Webcam] Sanal kamera etkin: {camera.device} ({width}x{height}, {args.fps:g} FPS)")
     return camera
 
 
@@ -379,7 +298,7 @@ def download_models(mode: str = "normal") -> None:
             continue
 
         temporary = destination.with_suffix(destination.suffix + ".part")
-        print(f"[Vanish Lab] Scarico {destination.name}...")
+        print(f"[VanishCam] {destination.name} indiriliyor...")
         try:
             request = urllib.request.Request(
                 url, headers={"User-Agent": "Vanish-Lab/1.0"}
@@ -399,8 +318,8 @@ def download_models(mode: str = "normal") -> None:
         except (OSError, urllib.error.URLError) as error:
             temporary.unlink(missing_ok=True)
             raise RuntimeError(
-                "Non riesco a scaricare i modelli MediaPipe. "
-                "Controlla la connessione internet e riprova."
+                "MediaPipe modelleri indirilemedi. "
+                "İnternet bağlantınızı kontrol edip tekrar deneyin."
             ) from error
 
 
@@ -415,7 +334,7 @@ def open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
 
     if not capture.isOpened():
         raise RuntimeError(
-            f"Webcam {index} non disponibile. Chiudi le altre app oppure prova --camera 1."
+            f"Kamera {index} açılamadı. Diğer kamera uygulamalarını kapatın veya --camera 1 deneyin."
         )
 
     capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -429,7 +348,7 @@ def create_tasks(mode: str = "normal") -> tuple[
     MultiViewGestureRecognizer | MultiViewHandLandmarker | GokuPoseRecognizer | ItachiPoseRecognizer,
 ]:
     segmenter_options = vision.ImageSegmenterOptions(
-        base_options=python.BaseOptions(model_asset_path=str(SEGMENTER_MODEL)),
+        base_options=python.BaseOptions(model_asset_buffer=SEGMENTER_MODEL.read_bytes()),
         running_mode=vision.RunningMode.VIDEO,
         output_confidence_masks=True,
         output_category_mask=False,
@@ -438,7 +357,7 @@ def create_tasks(mode: str = "normal") -> tuple[
         if not HAND_MODEL.is_file() or not FACE_MODEL.is_file():
             raise RuntimeError("Modelli delle mani o del volto mancanti per Goku.")
         hand_options = vision.HandLandmarkerOptions(
-            base_options=python.BaseOptions(model_asset_path=str(HAND_MODEL)),
+            base_options=python.BaseOptions(model_asset_buffer=HAND_MODEL.read_bytes()),
             running_mode=vision.RunningMode.VIDEO,
             num_hands=2,
             min_hand_detection_confidence=0.35,
@@ -446,7 +365,7 @@ def create_tasks(mode: str = "normal") -> tuple[
             min_tracking_confidence=0.45,
         )
         face_options = vision.FaceDetectorOptions(
-            base_options=python.BaseOptions(model_asset_path=str(FACE_MODEL)),
+            base_options=python.BaseOptions(model_asset_buffer=FACE_MODEL.read_bytes()),
             running_mode=vision.RunningMode.VIDEO,
             min_detection_confidence=0.5,
         )
@@ -473,7 +392,7 @@ def create_tasks(mode: str = "normal") -> tuple[
         if not HAND_MODEL.is_file():
             raise RuntimeError(f"Modello delle mani non trovato: {HAND_MODEL}")
         options = vision.HandLandmarkerOptions(
-            base_options=python.BaseOptions(model_asset_path=str(HAND_MODEL)),
+            base_options=python.BaseOptions(model_asset_buffer=HAND_MODEL.read_bytes()),
             running_mode=vision.RunningMode.VIDEO,
             num_hands=2,
             min_hand_detection_confidence=0.35,
@@ -488,7 +407,7 @@ def create_tasks(mode: str = "normal") -> tuple[
             category_allowlist=["Victory"],
         )
         options = vision.GestureRecognizerOptions(
-            base_options=python.BaseOptions(model_asset_path=str(GESTURE_MODEL)),
+            base_options=python.BaseOptions(model_asset_buffer=GESTURE_MODEL.read_bytes()),
             running_mode=vision.RunningMode.VIDEO,
             num_hands=2,
             min_hand_detection_confidence=0.35,
@@ -856,7 +775,10 @@ def set_fullscreen(enabled: bool) -> None:
 
 def self_test() -> int:
     """Check bundled resources and model initialization without opening a webcam."""
-    load_config()
+    if getattr(sys, "frozen", False):
+        load_config()
+    else:
+        download_models("normal")
     modes = edition_modes()
     required = [SEGMENTER_MODEL]
     if any(mode in modes for mode in ("normal", "particles")):
@@ -871,7 +793,7 @@ def self_test() -> int:
         required.extend((LOG_PATH, SOUND_PATH))
     missing = [path.name for path in required if not path.is_file()]
     if missing:
-        raise RuntimeError(f"Risorse mancanti: {', '.join(missing)}")
+        raise RuntimeError(f"Eksik dosyalar: {', '.join(missing)}")
     if "naruto" in modes:
         load_log()
     if "itachi" in modes:
@@ -883,12 +805,15 @@ def self_test() -> int:
         sound = VanishSound(sound_path)
         sound.close()
     for mode in modes:
+        if mode in live_effects.MODES:
+            # Replay uses no inference. Matrix and Task use the normal model pair.
+            continue
         segmenter, recognizer = create_tasks(mode)
         try:
             recognizer.close()
         finally:
             segmenter.close()
-    print("[Webcam] Self-test completato: modelli, asset e audio presenti.")
+    print("[VanishCam] Modeller, görseller ve ses dosyaları hazır.")
     return 0
 
 
@@ -920,14 +845,42 @@ def run(license_session=None) -> int:
         return run_camera(args, resources, mode)
 
 
-def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, license_session=None) -> int:
+def _open_tasks(mode, resources):
     download_models(mode)
-    capture = open_camera(args.camera, args.width, args.height)
-    resources.callback(capture.release)
-    capture.set(cv2.CAP_PROP_FPS, args.fps)
     segmenter, recognizer = create_tasks(mode)
     resources.callback(segmenter.close)
     resources.callback(recognizer.close)
+    return segmenter, recognizer
+
+
+def _studio_frame(studio, frame, now, stamp, segmenter, recognizer):
+    """Share the RGB image when a gesture initiates segmentation on the same frame."""
+    image = None
+
+    def rgb_image():
+        nonlocal image
+        if image is None:
+            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        return image
+
+    def mask():
+        return person_mask(segmenter, rgb_image(), stamp, frame.shape[1], frame.shape[0])
+
+    def victory():
+        name, score = recognize_gesture(recognizer, rgb_image(), stamp)
+        return name == "Victory" and score >= .62
+
+    return studio.render(frame, now, mask, victory)
+
+
+def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, license_session=None) -> int:
+    studio = live_effects.LiveEffects(mode) if mode in live_effects.MODES else None
+    segmenter = recognizer = None
+    if mode != "revert":
+        segmenter, recognizer = _open_tasks(mode, resources)
+    capture = open_camera(args.camera, args.width, args.height)
+    resources.callback(capture.release)
+    capture.set(cv2.CAP_PROP_FPS, args.fps)
     log_sprite = load_log() if mode == "naruto" else None
     sound_path = {"naruto": SOUND_PATH, "goku": TELEPORT_SOUND_PATH}.get(mode)
     vanish_sound = VanishSound(sound_path) if sound_path is not None else None
@@ -936,6 +889,8 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
     resources.callback(cv2.destroyAllWindows)
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(WINDOW_NAME, args.width, args.height)
+    if studio:
+        cv2.setMouseCallback(WINDOW_NAME, studio.on_mouse)
 
     state = AppState(
         calibration_started=time.perf_counter(), fullscreen=args.fullscreen
@@ -964,12 +919,15 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
     calibration_remaining = None
     last_gesture_report = 0.0
     started = time.perf_counter()
-    print("[Webcam] Esci dall'inquadratura per 4 secondi: acquisisco lo sfondo.")
+    if studio:
+        print("[VanishCam] 6 Git Revert   7 Matrix   8 Görev Yöneticisi   H Yardım   F Tam ekran   Q Çıkış")
+    else:
+        print("[VanishCam] Boş arka plan için 4 saniye kadrajdan çıkın.")
     if mode == "goku":
         print(f"[Webcam] Goku: due dita unite alla fronte per {goku_delay:g} secondi per sparire o riapparire. "
               "Rilascia la posa prima di ripetere il gesto.")
         print("[Webcam] Comandi: SPAZIO nuovo sfondo, F fullscreen, Q esci.")
-    else:
+    elif not studio:
         print("[Webcam] Comandi nella finestra: SPAZIO nuovo sfondo, "
               "R riappari, V svanisci, F fullscreen, Q esci.")
         if mode == "itachi":
@@ -982,7 +940,7 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
                 license_session.ensure_valid()
             ok, camera_frame = capture.read()
             if not ok:
-                raise RuntimeError("La webcam ha smesso di restituire immagini.")
+                raise RuntimeError("Kameradan görüntü alınamıyor.")
 
             if not args.no_mirror:
                 camera_frame = cv2.flip(camera_frame, 1)
@@ -1059,11 +1017,13 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
                 elif goku_gate.hold_started is None:
                     goku_countdown_remaining = None
 
-            if state.phase == "calibrating":
+            if studio:
+                display = _studio_frame(studio, camera_frame, now, elapsed_ms, segmenter, recognizer)
+            elif state.phase == "calibrating":
                 elapsed = now - state.calibration_started
                 remaining = max(0, int(np.ceil(CALIBRATION_SECONDS - elapsed)))
                 if remaining != calibration_remaining:
-                    print(f"[Webcam] Acquisizione sfondo: {remaining} secondi.")
+                    print(f"[Webcam] Arka plan kaydı için {remaining} saniye.")
                     calibration_remaining = remaining
                 if elapsed >= CALIBRATION_SECONDS - BACKGROUND_SAMPLE_SECONDS:
                     background_samples.append(camera_frame.copy())
@@ -1075,7 +1035,7 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
                         background = camera_frame.copy()
                     background_samples.clear()
                     state.phase = "ready"
-                    print("[Webcam] Sfondo pronto. Puoi rientrare nell'inquadratura.")
+                    print("[Webcam] Arka plan hazır. Tekrar kadraja girebilirsiniz.")
                 display = camera_frame
 
             elif background is None:
@@ -1192,12 +1152,22 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
                 license_session.ensure_valid()
             if virtual_camera is not None:
                 send_virtual_frame(virtual_camera, display)
-            cv2.imshow(WINDOW_NAME, display)
+            preview = studio.preview(display, virtual_camera is not None) if studio else display
+            cv2.imshow(WINDOW_NAME, preview)
 
             key = cv2.waitKey(1) & 0xFF
+            if ord("A") <= key <= ord("Z"):
+                key += ord("a") - ord("A")
             if key in (ord("q"), 27):
                 break
-            if key == ord(" "):
+            if studio and cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if studio and key != ord("f"):
+                if key in (ord("7"), ord("8")) and segmenter is None:
+                    # Replay works without downloading the vision models.
+                    segmenter, recognizer = _open_tasks("matrix", resources)
+                studio.key(key)
+            elif key == ord(" "):
                 state.phase = "calibrating"
                 state.calibration_started = now
                 state.vanish_started = None
@@ -1272,7 +1242,7 @@ def main() -> int:
         if any(flag in sys.argv[1:] for flag in ("--self-test", "--help", "-h")):
             return run()  # Model/resource checks only; never opens a camera.
         if not getattr(sys, "frozen", False):
-            print("[Webcam] Avvio locale da Python: nessuna verifica licenza online.")
+            print("[Webcam] Yerel Python sürümü başlatılıyor.")
             return run()
         session = activate_license()
         if session is None:
@@ -1286,7 +1256,7 @@ def main() -> int:
     except KeyboardInterrupt:
         return 0
     except Exception as error:
-        print(f"\n[Vanish Lab] ERRORE: {error}", file=sys.stderr)
+        print(f"\n[VanishCam] Hata: {error}", file=sys.stderr)
         return 1
 
 

@@ -1,10 +1,74 @@
+# VanishCam · Windows kullanım kılavuzu
+
+[Orijinal VanishCam](https://github.com/Nicovic17/vanish_webcam) projesinin bu sürümünde sekiz efekt var. **Git Revert**, **Matrix** ve **Görev Yöneticisi** arasında kamerayı kapatmadan geçebilirsin.
+
+## İlk deneme
+
+1. **[BASLAT.bat](BASLAT.bat)** dosyasına çift tıkla. Bu kısayol yalnızca bilgisayarda önizleme açar.
+2. **6** tuşuna bas. Git Revert için boş oda görüntüsü gerekmez.
+3. Kameranı **A** ve **D** ile seç. Kendini gördüğünde **Enter** tuşuna bas.
+4. Beş saniye el salla. Önizleme penceresine tıkla ve klavyeden **V** tuşuna bas. Hareketin geriye oynar, ardından görüntü otomatik olarak canlı yayına döner.
+5. **7** veya **8** ile diğer yeni efektlere geç. Ekrandaki geri sayım boyunca **4 saniye kadrajdan çık**. Oda görüntüsü alınınca tekrar otur.
+
+![VanishCam Türkçe efekt seçimi](docs/menu.png)
+
+## Üç yeni efekt
+
+| Tuş | Efekt | Başlatma | Geri dönüş |
+| --- | --- | --- | --- |
+| **6** | Git Revert | **V** veya **Boşluk** son 5 saniyeye kadar geri oynatır. Yeni açtıysan yalnızca biriken süre oynar. | Otomatik döner. **R** oynatmayı durdurur ve belleği boşaltır. |
+| **7** | Matrix | Klavyeden **V** tuşuna bas veya kameraya iki parmağınla V işareti göster. Siluetin 2,7 saniyede yeşil kodlara dönüşür. | Tekrar kadraja gir, elini indir ve **R** tuşuna bas. Kodlar birleşerek seni geri getirir. |
+| **8** | Görev Yöneticisi | Önizleme görüntüsüne **sağ tıkla** ve **Görevi Sonlandır** seçeneğine tıkla. **V** aynı efekti doğrudan başlatır. | **R** canlı görüntüyü geri getirir. Menüden vazgeçmek için **İptal** seçeneğine veya menü dışına tıkla. |
+
+Git Revert görüntüyü yalnızca RAM'de tutar. Sınır 96 MiB, 30 kare/sn ve en fazla 5 saniyedir. Git geçmişinde işlem yapmaz. Görev Yöneticisi'ndeki `Kamera.exe` görsel bir şakadır. Hiçbir Windows işlemini kapatmaz.
+
+**Kısayollar önizleme penceresi odaktayken çalışır.** 6, 7 ve 8 arasında geçiş yaptığında canlı kamera yeniden görünür. İlk beş efekte dönmek için çıkıp tekrar başlat.
+
+- **Boşluk** ile Matrix ve Görev Yöneticisi için boş arka planı yeniden alabilirsin. Kamera hareket ettiğinde veya ışık değiştiğinde kullan.
+- **H** yeni üç efektte yerel yardım çubuğunu gizler veya açar. **F** tam ekranı değiştirir. **Q** veya **Esc** uygulamayı kapatır.
+- Kaybolduğunda fiziksel kamera açık kalır. Uygulama boş oda görüntüsünü gösterir. Toplantıdan çıkmaz ve mikrofonu kapatmaz.
+
+## Teams, Zoom veya Meet
+
+1. [OBS Studio](https://obsproject.com/) kurulu olmalı. OBS içindeki **Sanal Kamerayı Başlat** düğmesini kapalı bırak. Bu yöntemde OBS uygulamasının açık olması gerekmez.
+2. Açık önizlemeyi **Q** ile kapat. **[TOPLANTI.bat](TOPLANTI.bat)** dosyasını çalıştır. Efekti ve fiziksel kamerayı seç. Gerekliyse boş oda kalibrasyonunu toplantıya katılmadan tamamla.
+3. Toplantı uygulamasının kamera ayarlarından **OBS Virtual Camera** seç. Uygulamadaki arka plan bulanıklığını ve diğer görüntü efektlerini kapat.
+4. Kontroller için VanishCam penceresine tıkla. Toplantıya efektli görüntü gider. Yardım çubuğu ve sağ tık menüsü yalnızca önizlemede görünür. Git Revert'in geri sarma göstergesi efektin parçasıdır ve yayında görünür.
+
+## İlk kurulum ve sorun giderme
+
+Yeni bir bilgisayarda [projenin ZIP dosyasını](https://github.com/ac0z/vanish_webcam/archive/refs/heads/main.zip) indir ve bir klasöre çıkart. Başlatıcıları bu klasörden çalıştır.
+
+Windows x64 üzerinde Python 3.12 veya 3.13 kullan. Başlatıcı, kurulu 3.12'yi `uv` ile veya 3.12 / 3.13'ü Windows `py` başlatıcısıyla bulur. Paketleri proje içindeki `.venv-local` klasörüne kurar. İlk kurulum ve eksik MediaPipe modellerinin indirilmesi için internet gerekir. Yeni efektler görüntüleri bilgisayarda işler.
+
+- Kamera görünmüyorsa fiziksel kamerayı kullanan diğer uygulamaları kapat, kamera seçim ekranında **R** ile tekrar dene. **0–9** ile doğrudan cihaz seçebilirsin.
+- Sanal kamera açılmıyorsa diğer VanishCam pencerelerini kapat ve OBS'de sanal kamerayı durdur. **BASLAT.bat** ile önce yerel görüntüyü kontrol et.
+- Kaybolduktan sonra kendin hâlâ görünüyorsan **Boşluk** tuşuna basıp geri sayımın tamamında kadraj dışında bekle.
+- Yeni efektlerden biri için menüyü atlamak veya kamerayı açmadan kurulum kontrolü yapmak istersen proje klasöründe PowerShell kullan.
+
+```powershell
+.\BASLAT.bat --mode revert
+.\BASLAT.bat --mode matrix
+.\TOPLANTI.bat --mode task --camera 0
+.\BASLAT.bat --self-test
+.\.venv-local\Scripts\python.exe -B -m unittest discover
+```
+
+## Diğer efektler ve özgün proje notları
+
+**1** Kaybol · **2** Naruto · **3** Parçacıklar · **4** Goku · **5** Itachi
+
+Aşağıdaki İngilizce notlar özgün projenin çalışma şeklini ve paketlenmiş sürümlerini açıklar. Bu klasördeki Türkçe başlatıcılar Python kaynak kodunu kullanır.
+
+---
+
 ## ☕ Buy me a coffee
 
 If you like this project and want to support it, you can buy me a coffee through [PayPal](https://paypal.me/nicovic17) or [Revolut](https://revolut.me/nicoauriemma).
 
 # VanishCam — webcam disappearance effects
 
-Video is processed on your computer. It is neither recorded nor sent to a server. The preview window and virtual camera show only the video and effects, without overlaid menus, instructions, or text.
+Video is processed locally. Direct virtual output excludes the controls and preview menus. Window Capture instead includes everything visible in the preview.
 
 All packaged Windows EXEs require an active email license and Internet access. The first
 launch asks only for your license email, then binds it to this Windows device.
@@ -23,14 +87,14 @@ does not stop renewing while that effect runs.
 
 [Browse the shop](https://nicoaauriemma.vercel.app/shop) for published downloads. To build from these sources, first copy `license_config.example.json` to the Git-ignored `license_config.json` and fill in the Firebase project ID and client API key. Then run `BUILD_WINDOWS.bat`. It creates four standalone EXEs in `dist/`:
 
-- `VanishCam.exe` offers Normal, Naruto, Particles, Goku and Itachi.
+- `VanishCam.exe` built from this fork offers Normal, Naruto, Particles, Goku, Itachi, Git Revert, Matrix and Task Manager.
 - `Naruto Vanish Effect.exe` starts Naruto directly.
 - `Goku Vanish Effect.exe` starts Goku directly.
 - `Normal and Particles Vanish.exe` lets you choose Normal Vanish or Particles with the mouse or keys `1` and `2`.
 
 Each EXE includes the models and assets needed for its modes. No separate Python installation is required to run it. Before opening the video, each EXE shows a camera preview: use `+`/`-` or keys `0`–`9` to choose the webcam, then press **Use this webcam** or `Enter`. Passing `--camera N` skips this screen.
 
-## Getting started
+## Getting started with the original five effects
 
 1. Double-click `AVVIA_LOCALE.bat`.
 2. In the start menu, choose **Normal Vanish**, **Naruto Vanish**, **Particles**, **Goku**, or **Itachi Uchiha Disappear** with the mouse or keys `1` to `5`.
@@ -59,26 +123,26 @@ chiudono l'avvio. Sparizione e riapparizione usano entrambe il tempo scelto.
 To start a mode without the menu:
 
 ```powershell
-local_app\AVVIA_LOCALE.bat --mode naruto
-local_app\AVVIA_LOCALE.bat --mode normal
-local_app\AVVIA_LOCALE.bat --mode particles
-local_app\AVVIA_LOCALE.bat --mode goku
-local_app\AVVIA_LOCALE.bat --mode itachi
+.\AVVIA_LOCALE.bat --mode naruto
+.\AVVIA_LOCALE.bat --mode normal
+.\AVVIA_LOCALE.bat --mode particles
+.\AVVIA_LOCALE.bat --mode goku
+.\AVVIA_LOCALE.bat --mode itachi
 ```
 
 ## Virtual camera and OBS
 
 If [OBS Studio](https://obsproject.com/) is installed, the app automatically tries to open **OBS Virtual Camera**. The terminal shows the device name. Use `AVVIA_VIRTUAL.bat` to require a virtual camera. Select **OBS Virtual Camera** in the app that will receive the video. OBS's virtual camera must be stopped while this app is producing its output.
 
-To use the effect in an OBS scene, run `AVVIA_OBS.bat`, add a **Window Capture** source, select **Webcam - Anteprima**, and then start the virtual camera from OBS. Alternatively, use [Unity Capture](https://github.com/schellingb/UnityCapture) as a separate virtual video source:
+To use the effect in an OBS scene, run `AVVIA_OBS.bat`, add a **Window Capture** source, select **VanishCam**, and then start the virtual camera from OBS. Alternatively, use [Unity Capture](https://github.com/schellingb/UnityCapture) as a separate virtual video source:
 
 ```powershell
-local_app\AVVIA_VIRTUAL.bat --virtual-backend unitycapture
+.\AVVIA_VIRTUAL.bat --virtual-backend unitycapture
 ```
 
 OBS has only one virtual camera. Do not use it as both an OBS input and output at the same time. See the [pyvirtualcam documentation](https://github.com/letmaik/pyvirtualcam#supported-virtual-cameras).
 
-## Controls
+## Controls for original modes (1–5)
 
 - `SPACE`: capture a new background.
 - `R`: make the person reappear.
@@ -91,7 +155,7 @@ The `V` and `R` keys are disabled in Goku mode.
 You can change the camera, resolution, and maximum virtual-output FPS:
 
 ```powershell
-local_app\AVVIA_LOCALE.bat --camera 1 --width 1280 --height 720 --fps 30
+.\AVVIA_LOCALE.bat --camera 1 --width 1280 --height 720 --fps 30
 ```
 
 To troubleshoot gesture recognition without adding text to the video, pass `--gesture-debug`. Diagnostic information appears only in the terminal.
